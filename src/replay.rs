@@ -64,7 +64,7 @@ impl Method {
             Method::Mask(window) => mask(entries, upto, window, counter),
             Method::Truncate(budget) => truncate(entries, upto, budget),
             Method::Ballast(budget) => {
-                compact(entries, upto, Limits { budget, keep_last: 2 }, counter)
+                compact(entries, upto, Limits { budget, keep_last: 5 }, counter)
             }
         }
     }

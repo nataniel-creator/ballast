@@ -104,7 +104,7 @@ fn show(file: &PathBuf, row: usize, budget: Option<usize>) -> Result<()> {
     let one = trajectories(file)?.nth(row).context("no such row")??;
     let counter = Counter::new();
     let entries = sweagent::parse(one.messages, &counter);
-    let slots = compact(&entries, entries.len(), Limits { budget, keep_last: 2 }, &counter);
+    let slots = compact(&entries, entries.len(), Limits { budget, keep_last: 5 }, &counter);
     for (entry, slot) in entries.iter().zip(&slots) {
         let who = match entry.role {
             Role::System => "system",

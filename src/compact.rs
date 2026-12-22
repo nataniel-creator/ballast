@@ -1,7 +1,8 @@
 //! The method. First drop what is wrong or duplicated: file views whose lines were edited
 //! afterwards, views shown again later, previews of rejected edits, earlier runs of a command
-//! that was run again. Then, if a budget is set, drop what the workspace can give back,
-//! oldest first: unchanged file views before command output.
+//! that was run again. Then, if a budget is set, replace the oldest remaining tool output
+//! with one-line notes until the context fits, and shorten the oldest notes if it still
+//! does not. What the assistant and the user wrote is never touched.
 
 use std::collections::{HashMap, HashSet};
 
@@ -9,6 +10,7 @@ use crate::sweagent::footer;
 use crate::transcript::{Counter, Entry, Kind, LaterChanges, Reason, Slot, context_tokens};
 
 const PREVIEW: &str = "This is how your edit would have looked if applied";
+const SHORT_NOTE: &str = "[omitted]";
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Limits {
@@ -74,29 +76,47 @@ fn enforce(
     let evictable = &observations[..observations.len().saturating_sub(keep_last.max(1))];
     let mut total = context_tokens(entries, slots);
 
-    for views in [true, false] {
-        for &index in evictable {
-            if total <= budget {
-                return;
-            }
-            if slots[index] != Slot::Kept {
-                continue;
-            }
-            let entry = &entries[index];
-            let text = match &entry.kind {
-                Kind::View { file, first, last } if views => budget_view_note(file, *first, *last),
-                Kind::Output { .. } if !views => output_note(&entry.text, "this command"),
-                _ => continue,
+    for &index in evictable {
+        if total <= budget {
+            return;
+        }
+        if slots[index] != Slot::Kept {
+            continue;
+        }
+        let entry = &entries[index];
+        let text = match &entry.kind {
+            Kind::View { file, first, last } => budget_view_note(file, *first, *last),
+            Kind::Output { .. } => output_note(&entry.text, "this command"),
+            Kind::Rejected => rejected_note(&entry.text),
+            Kind::Prose => continue,
+        };
+        replace(&mut slots[index], entry, text, Reason::Budget, counter);
+        total = context_tokens(entries, slots);
+    }
+
+    let short = counter.count(SHORT_NOTE);
+    for &index in evictable {
+        if total <= budget {
+            return;
+        }
+        let before = match &slots[index] {
+            Slot::Kept => entries[index].tokens,
+            Slot::Stub { tokens, .. } => *tokens,
+            Slot::Dropped => continue,
+        };
+        if before > short {
+            let reason = match &slots[index] {
+                Slot::Stub { reason, .. } => *reason,
+                _ => Reason::Budget,
             };
-            replace(&mut slots[index], entry, text, Reason::Budget, counter);
-            total = context_tokens(entries, slots);
+            slots[index] = Slot::Stub { text: SHORT_NOTE.into(), tokens: short, reason };
+            total -= before - short;
         }
     }
 }
 
 /// Swaps an entry for a note, unless the note would not be shorter.
-fn replace(slot: &mut Slot, entry: &Entry, note: String, reason: Reason, counter: &Counter) {
-    let text = format!("{note}{}", footer(&entry.text));
+fn replace(slot: &mut Slot, entry: &Entry, text: String, reason: Reason, counter: &Counter) {
     let tokens = counter.count(&text);
     if tokens < entry.tokens {
         *slot = Slot::Stub { text, tokens, reason };
@@ -225,7 +245,7 @@ mod tests {
         assert_eq!(*reason, Reason::Rejected);
         assert!(text.contains("E999 IndentationError"));
         assert!(!text.contains("line 30 of"));
-        assert!(text.ends_with("bash-$"));
+        assert!(!text.contains("bash-$"));
     }
 
     #[test]
@@ -248,7 +268,7 @@ mod tests {
     }
 
     #[test]
-    fn budget_takes_file_views_before_output_and_spares_the_newest() {
+    fn budget_takes_the_oldest_output_first_and_spares_the_newest() {
         let long = "result line\n".repeat(150);
         let mut log = start();
         log.push(say("python a.py"));
@@ -265,11 +285,12 @@ mod tests {
         let full = context_tokens(&entries, &untouched);
 
         let (_, slots) = run(log.clone(), Limits { budget: Some(full - 10), keep_last: 1 });
-        assert_eq!(reason(&slots[5]), Some(Reason::Budget));
-        assert_eq!(slots[3], Slot::Kept);
+        assert_eq!(reason(&slots[3]), Some(Reason::Budget));
+        assert_eq!(slots[5], Slot::Kept);
 
         let (entries, slots) = run(log, Limits { budget: Some(0), keep_last: 1 });
-        assert_eq!(reason(&slots[3]), Some(Reason::Budget));
+        assert!(matches!(&slots[3], Slot::Stub { text, .. } if text == SHORT_NOTE));
+        assert_eq!(reason(&slots[5]), Some(Reason::Budget));
         assert_eq!(reason(&slots[7]), Some(Reason::Budget));
         assert_eq!(slots[9], Slot::Kept);
         assert!(slots.iter().zip(&entries).all(|(slot, entry)| entry.is_observation() || *slot == Slot::Kept));
