@@ -199,8 +199,8 @@ mod tests {
 
         let (_, slots) = run(log, Limits::default());
         assert_eq!(reason(&slots[3]), Some(Reason::Repeated));
-        assert_eq!(reason(&slots[5]), None, "lines 111-200 appear nowhere else");
-        assert_eq!(reason(&slots[7]), Some(Reason::Repeated), "covered by 1-100 and 101-200");
+        assert_eq!(reason(&slots[5]), None, "lines 111-200 appear nowhere later");
+        assert_eq!(reason(&slots[7]), None, "only later views count, and they stop at line 100");
         assert_eq!(reason(&slots[9]), None);
     }
 

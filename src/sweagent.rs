@@ -148,7 +148,7 @@ pub(crate) mod tests {
     pub fn start() -> Vec<(Role, String)> {
         vec![
             (Role::System, "You are a programmer.".into()),
-            (Role::User, "Fix the bug in a.py".into()),
+            (Role::User, output("Fix the bug in a.py")),
         ]
     }
 
