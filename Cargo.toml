@@ -2,6 +2,9 @@
 name = "ballast"
 version = "0.1.0"
 edition = "2024"
+description = "Context compaction for coding agents that tracks what is still true on disk"
+license = "MIT"
+repository = "https://github.com/nataniel-creator/ballast"
 
 [dependencies]
 anyhow = "1.0.105"
