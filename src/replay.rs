@@ -17,7 +17,7 @@ use serde::Serialize;
 use crate::baselines::{mask, truncate};
 use crate::compact::{Limits, compact};
 use crate::sweagent;
-use crate::transcript::{Counter, Entry, Kind, Role, Slot, context_tokens, stale_views};
+use crate::transcript::{Counter, Entry, Kind, Role, Slot, context_tokens, current_upto};
 
 /// Contexts at least this long are also reported on their own.
 pub const LONG_CONTEXT: usize = 16_000;
@@ -82,7 +82,7 @@ impl Method {
 pub struct Tally {
     pub points: u64,
     pub tokens: u64,
-    /// Tokens of file views still in context although their lines have changed.
+    /// Tokens spent on lines of file views that have changed since they were shown.
     pub stale_tokens: u64,
     /// File lines the agent has seen that are still current, and how many remain visible.
     pub live_lines: u64,
@@ -94,8 +94,8 @@ pub struct Tally {
     /// `edit a:b` commands, and those whose target lines are visible in current form.
     pub edits: u64,
     pub edits_visible: u64,
-    /// Original size of what was replaced or dropped, by reason.
-    pub removed: BTreeMap<String, u64>,
+    /// Tokens saved, by reason.
+    pub saved: BTreeMap<String, u64>,
 }
 
 impl Tally {
@@ -109,8 +109,8 @@ impl Tally {
         self.names_kept += other.names_kept;
         self.edits += other.edits;
         self.edits_visible += other.edits_visible;
-        for (reason, tokens) in &other.removed {
-            *self.removed.entry(reason.clone()).or_default() += tokens;
+        for (reason, tokens) in &other.saved {
+            *self.saved.entry(reason.clone()).or_default() += tokens;
         }
     }
 }
@@ -132,10 +132,10 @@ pub struct Report {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct Recheck {
-    /// Lines of views kept as current that were shown again later, and how many read the same.
+    /// Lines kept as current that were shown again later, and how many read the same.
     pub kept_lines: u64,
     pub kept_same: u64,
-    /// The same for views marked stale. These are expected to differ.
+    /// The same for lines marked stale. Many are expected to differ.
     pub stale_lines: u64,
     pub stale_same: u64,
 }
@@ -253,9 +253,19 @@ fn names(text: &str) -> impl Iterator<Item = &str> {
     IDENTIFIER.find_iter(text).map(|found| found.as_str())
 }
 
-fn lines(entry: &Entry) -> impl Iterator<Item = (&str, u32)> {
+/// Numbered file lines printed in a piece of tool output.
+fn numbered(text: &str) -> impl Iterator<Item = (u32, &str)> {
+    let window = text.find("[File: ").map_or("", |start| &text[start..]);
+    let window = &window[..window.len() - sweagent::footer(window).len()];
+    NUMBERED_LINE
+        .captures_iter(window)
+        .filter_map(|line| Some((line[1].parse().ok()?, line.get(2)?.as_str().trim_end())))
+}
+
+/// Lines of a file view up to line `upto`.
+fn lines(entry: &Entry, upto: u32) -> impl Iterator<Item = (&str, u32)> {
     let window = match &entry.kind {
-        Kind::View { file, first, last } => Some((file.as_str(), *first..=*last)),
+        Kind::View { file, first, last } => Some((file.as_str(), *first..=(*last).min(upto))),
         _ => None,
     };
     window
@@ -266,25 +276,20 @@ fn lines(entry: &Entry) -> impl Iterator<Item = (&str, u32)> {
 /// Checks the change tracking against the log itself, using lines that were shown more
 /// than once. Lines kept as current should read the same in the newest view of them.
 pub fn recheck(entries: &[Entry]) -> Recheck {
-    let stale = stale_views(entries, entries.len());
+    let current = current_upto(entries, entries.len());
     let mut newest: HashMap<(&str, u32), &str> = HashMap::new();
     let mut found = Recheck::default();
-    for (entry, stale) in entries.iter().zip(&stale).rev() {
+    for (entry, current) in entries.iter().zip(&current).rev() {
         let Kind::View { file, .. } = &entry.kind else {
             continue;
         };
-        let window = &entry.text[..entry.text.len() - sweagent::footer(&entry.text).len()];
-        for line in NUMBERED_LINE.captures_iter(window) {
-            let Ok(number) = line[1].parse::<u32>() else {
-                continue;
-            };
-            let text = line.get(2).map_or("", |found| found.as_str()).trim_end();
+        for (number, text) in numbered(&entry.text) {
             let Some(later) = newest.get(&(file.as_str(), number)) else {
-                newest.insert((file, number), text);
+                newest.insert((file.as_str(), number), text);
                 continue;
             };
             let same = (*later == text) as u64;
-            if *stale {
+            if number > *current {
                 found.stale_lines += 1;
                 found.stale_same += same;
             } else {
@@ -294,6 +299,15 @@ pub fn recheck(entries: &[Entry]) -> Recheck {
         }
     }
     found
+}
+
+/// Share of a kept view's tokens that goes to lines changed since, assuming even lines.
+fn stale_tokens(entry: &Entry, upto: u32) -> u64 {
+    let Kind::View { first, last, .. } = &entry.kind else {
+        return 0;
+    };
+    let gone = last - upto.clamp(first.saturating_sub(1), *last);
+    entry.tokens as u64 * gone as u64 / (last - first + 1) as u64
 }
 
 pub fn measure(entries: &[Entry], methods: &[Method], counter: &Counter) -> Vec<[Tally; 2]> {
@@ -319,12 +333,11 @@ pub fn measure(entries: &[Entry], methods: &[Method], counter: &Counter) -> Vec<
             continue;
         }
 
-        let stale = stale_views(entries, at);
+        let current = current_upto(entries, at);
         let live: HashSet<(&str, u32)> = history
             .iter()
-            .zip(&stale)
-            .filter(|(_, stale)| !**stale)
-            .flat_map(|(entry, _)| lines(entry))
+            .zip(&current)
+            .flat_map(|(entry, upto)| lines(entry, *upto))
             .collect();
         let known_from = |name: &str, tool_output: bool| {
             (0..at).any(|index| {
@@ -353,16 +366,26 @@ pub fn measure(entries: &[Entry], methods: &[Method], counter: &Counter) -> Vec<
             for (index, slot) in slots.iter().enumerate() {
                 let entry = &history[index];
                 match slot {
-                    Slot::Kept if stale[index] => one.stale_tokens += entry.tokens as u64,
-                    Slot::Kept => visible.extend(lines(entry)),
-                    Slot::Stub { text, reason, .. } => {
+                    Slot::Kept => {
+                        visible.extend(lines(entry, current[index]));
+                        one.stale_tokens += stale_tokens(entry, current[index]);
+                    }
+                    Slot::Stub {
+                        text,
+                        tokens,
+                        reason,
+                    } => {
                         note_words.extend(names(text));
-                        *one.removed
+                        if let Kind::View { file, .. } = &entry.kind {
+                            let still = numbered(text).filter(|(line, _)| *line <= current[index]);
+                            visible.extend(still.map(|(line, _)| (file.as_str(), line)));
+                        }
+                        *one.saved
                             .entry(format!("{reason:?}").to_lowercase())
-                            .or_default() += entry.tokens as u64;
+                            .or_default() += (entry.tokens - tokens) as u64;
                     }
                     Slot::Dropped => {
-                        *one.removed.entry("dropped".into()).or_default() += entry.tokens as u64;
+                        *one.saved.entry("dropped".into()).or_default() += entry.tokens as u64;
                     }
                 }
             }
@@ -430,7 +453,7 @@ mod tests {
         assert_eq!(full.live_lines, full.live_lines_kept);
         assert_eq!(full.names, full.names_kept);
         assert_eq!((full.edits, full.edits_visible), (2, 2));
-        assert!(full.removed.is_empty());
+        assert!(full.saved.is_empty());
     }
 
     #[test]
@@ -442,7 +465,7 @@ mod tests {
         assert_eq!(ours.live_lines_kept, full.live_lines_kept);
         assert_eq!(ours.names_kept, full.names_kept);
         assert_eq!(ours.edits_visible, 2);
-        assert_eq!(ours.removed.keys().collect::<Vec<_>>(), vec!["stale"]);
+        assert_eq!(ours.saved.keys().collect::<Vec<_>>(), vec!["stale"]);
     }
 
     #[test]
@@ -476,12 +499,8 @@ mod tests {
             window(A, 1, 100, 300, A).replace("line 50 of", "changed")
         ));
         let found = recheck(&sweagent::parse(log, &Counter::new()));
-        assert_eq!(
-            (found.stale_lines, found.stale_same),
-            (100, 99),
-            "a view is stale as a whole"
-        );
-        assert_eq!(found.kept_lines, 0);
+        assert_eq!((found.stale_lines, found.stale_same), (51, 50));
+        assert_eq!((found.kept_lines, found.kept_same), (49, 49));
     }
 
     #[test]

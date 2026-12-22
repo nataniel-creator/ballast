@@ -2,10 +2,10 @@
   "trajectories": 6670,
   "long_context_tokens": 16000,
   "recheck": {
-    "kept_lines": 622489,
-    "kept_same": 621780,
-    "stale_lines": 1635255,
-    "stale_same": 1144383
+    "kept_lines": 1206871,
+    "kept_same": 1206161,
+    "stale_lines": 1050873,
+    "stale_same": 560002
   },
   "rows": [
     {
@@ -13,26 +13,26 @@
       "all": {
         "points": 168146,
         "tokens": 1915225790,
-        "stale_tokens": 282424179,
-        "live_lines": 27834239,
-        "live_lines_kept": 27834239,
+        "stale_tokens": 192659384,
+        "live_lines": 28245030,
+        "live_lines_kept": 28245030,
         "names": 118652,
         "names_kept": 118652,
         "edits": 49889,
-        "edits_visible": 45416,
-        "removed": {}
+        "edits_visible": 45529,
+        "saved": {}
       },
       "long": {
         "points": 47576,
         "tokens": 1029006862,
-        "stale_tokens": 172502144,
-        "live_lines": 11996747,
-        "live_lines_kept": 11996747,
+        "stale_tokens": 118094400,
+        "live_lines": 12146755,
+        "live_lines_kept": 12146755,
         "names": 7804,
         "names_kept": 7804,
         "edits": 16075,
-        "edits_visible": 14319,
-        "removed": {}
+        "edits_visible": 14353,
+        "saved": {}
       }
     },
     {
@@ -40,29 +40,29 @@
       "all": {
         "points": 168146,
         "tokens": 1119100304,
-        "stale_tokens": 50851154,
-        "live_lines": 27834239,
-        "live_lines_kept": 11764260,
+        "stale_tokens": 31511655,
+        "live_lines": 28245030,
+        "live_lines_kept": 11919333,
         "names": 118652,
         "names_kept": 113515,
         "edits": 49889,
-        "edits_visible": 37552,
-        "removed": {
-          "masked": 837196083
+        "edits_visible": 37603,
+        "saved": {
+          "masked": 796125486
         }
       },
       "long": {
         "points": 47576,
         "tokens": 488789169,
-        "stale_tokens": 15526958,
-        "live_lines": 11996747,
-        "live_lines_kept": 2851282,
+        "stale_tokens": 9390653,
+        "live_lines": 12146755,
+        "live_lines_kept": 2876885,
         "names": 7804,
         "names_kept": 6667,
         "edits": 16075,
-        "edits_visible": 9286,
-        "removed": {
-          "masked": 567509146
+        "edits_visible": 9295,
+        "saved": {
+          "masked": 540217693
         }
       }
     },
@@ -71,29 +71,29 @@
       "all": {
         "points": 168146,
         "tokens": 1316257614,
-        "stale_tokens": 109812738,
-        "live_lines": 27834239,
-        "live_lines_kept": 16641650,
+        "stale_tokens": 70423856,
+        "live_lines": 28245030,
+        "live_lines_kept": 16892691,
         "names": 118652,
         "names_kept": 116679,
         "edits": 49889,
-        "edits_visible": 39841,
-        "removed": {
-          "masked": 634484542
+        "edits_visible": 39913,
+        "saved": {
+          "masked": 598968176
         }
       },
       "long": {
         "points": 47576,
         "tokens": 577461679,
-        "stale_tokens": 41814705,
-        "live_lines": 11996747,
-        "live_lines_kept": 4290134,
+        "stale_tokens": 26180489,
+        "live_lines": 12146755,
+        "live_lines_kept": 4338693,
         "names": 7804,
         "names_kept": 7029,
         "edits": 16075,
-        "edits_visible": 10031,
-        "removed": {
-          "masked": 476697437
+        "edits_visible": 10041,
+        "saved": {
+          "masked": 451545183
         }
       }
     },
@@ -102,29 +102,29 @@
       "all": {
         "points": 168146,
         "tokens": 1559689668,
-        "stale_tokens": 186968868,
-        "live_lines": 27834239,
-        "live_lines_kept": 21500645,
+        "stale_tokens": 123306970,
+        "live_lines": 28245030,
+        "live_lines_kept": 21831114,
         "names": 118652,
         "names_kept": 118124,
         "edits": 49889,
-        "edits_visible": 42444,
-        "removed": {
-          "masked": 382994942
+        "edits_visible": 42551,
+        "saved": {
+          "masked": 355536122
         }
       },
       "long": {
         "points": 47576,
         "tokens": 732830459,
-        "stale_tokens": 91052106,
-        "live_lines": 11996747,
-        "live_lines_kept": 6856326,
+        "stale_tokens": 59293471,
+        "live_lines": 12146755,
+        "live_lines_kept": 6942859,
         "names": 7804,
         "names_kept": 7507,
         "edits": 16075,
-        "edits_visible": 11625,
-        "removed": {
-          "masked": 317119376
+        "edits_visible": 11653,
+        "saved": {
+          "masked": 296176403
         }
       }
     },
@@ -133,28 +133,28 @@
       "all": {
         "points": 168146,
         "tokens": 1064511474,
-        "stale_tokens": 109555798,
-        "live_lines": 27834239,
-        "live_lines_kept": 15742296,
+        "stale_tokens": 72281164,
+        "live_lines": 28245030,
+        "live_lines_kept": 15963492,
         "names": 118652,
         "names_kept": 116020,
         "edits": 49889,
-        "edits_visible": 38889,
-        "removed": {
+        "edits_visible": 38949,
+        "saved": {
           "dropped": 850714316
         }
       },
       "long": {
         "points": 47576,
         "tokens": 367711665,
-        "stale_tokens": 39383476,
-        "live_lines": 11996747,
-        "live_lines_kept": 3665358,
+        "stale_tokens": 25561168,
+        "live_lines": 12146755,
+        "live_lines_kept": 3699967,
         "names": 7804,
         "names_kept": 6711,
         "edits": 16075,
-        "edits_visible": 9542,
-        "removed": {
+        "edits_visible": 9551,
+        "saved": {
           "dropped": 661295197
         }
       }
@@ -164,28 +164,28 @@
       "all": {
         "points": 168146,
         "tokens": 1631366064,
-        "stale_tokens": 225488455,
-        "live_lines": 27834239,
-        "live_lines_kept": 23285502,
+        "stale_tokens": 152260243,
+        "live_lines": 28245030,
+        "live_lines_kept": 23630739,
         "names": 118652,
         "names_kept": 118341,
         "edits": 49889,
-        "edits_visible": 42496,
-        "removed": {
+        "edits_visible": 42594,
+        "saved": {
           "dropped": 283859726
         }
       },
       "long": {
         "points": 47576,
         "tokens": 745147136,
-        "stale_tokens": 115566420,
-        "live_lines": 11996747,
-        "live_lines_kept": 7448010,
+        "stale_tokens": 77695259,
+        "live_lines": 12146755,
+        "live_lines_kept": 7532464,
         "names": 7804,
         "names_kept": 7493,
         "edits": 16075,
-        "edits_visible": 11399,
-        "removed": {
+        "edits_visible": 11418,
+        "saved": {
           "dropped": 283859726
         }
       }
@@ -194,36 +194,36 @@
       "method": "ballast",
       "all": {
         "points": 168146,
-        "tokens": 1351692597,
+        "tokens": 1369472223,
         "stale_tokens": 0,
-        "live_lines": 27834239,
-        "live_lines_kept": 27834239,
+        "live_lines": 28245030,
+        "live_lines_kept": 28241330,
         "names": 118652,
-        "names_kept": 116700,
+        "names_kept": 117010,
         "edits": 49889,
-        "edits_visible": 45416,
-        "removed": {
-          "rejected": 145042622,
-          "repeated": 77994324,
-          "rerun": 169442600,
-          "stale": 282424179
+        "edits_visible": 45529,
+        "saved": {
+          "rejected": 127030859,
+          "repeated": 75636740,
+          "rerun": 97640482,
+          "stale": 245445486
         }
       },
       "long": {
         "points": 47576,
-        "tokens": 647321838,
+        "tokens": 654358252,
         "stale_tokens": 0,
-        "live_lines": 11996747,
-        "live_lines_kept": 11996747,
+        "live_lines": 12146755,
+        "live_lines_kept": 12143055,
         "names": 7804,
-        "names_kept": 7258,
+        "names_kept": 7278,
         "edits": 16075,
-        "edits_visible": 14319,
-        "removed": {
-          "rejected": 104585176,
-          "repeated": 58941718,
-          "rerun": 122145914,
-          "stale": 172502144
+        "edits_visible": 14353,
+        "saved": {
+          "rejected": 91930485,
+          "repeated": 57213359,
+          "rerun": 71313569,
+          "stale": 154191197
         }
       }
     },
@@ -231,38 +231,38 @@
       "method": "ballast to 16k",
       "all": {
         "points": 168146,
-        "tokens": 1302549435,
+        "tokens": 1319524538,
         "stale_tokens": 0,
-        "live_lines": 27834239,
-        "live_lines_kept": 26053325,
+        "live_lines": 28245030,
+        "live_lines_kept": 26419469,
         "names": 118652,
-        "names_kept": 116602,
+        "names_kept": 116911,
         "edits": 49889,
-        "edits_visible": 45233,
-        "removed": {
-          "budget": 38844635,
-          "rejected": 145042622,
-          "repeated": 77994324,
-          "rerun": 169442600,
-          "stale": 282424179
+        "edits_visible": 45346,
+        "saved": {
+          "budget": 35108250,
+          "rejected": 127343748,
+          "repeated": 75653800,
+          "rerun": 111855206,
+          "stale": 245740248
         }
       },
       "long": {
         "points": 47576,
-        "tokens": 598178676,
+        "tokens": 604410567,
         "stale_tokens": 0,
-        "live_lines": 11996747,
-        "live_lines_kept": 10215833,
+        "live_lines": 12146755,
+        "live_lines_kept": 10321194,
         "names": 7804,
-        "names_kept": 7160,
+        "names_kept": 7179,
         "edits": 16075,
-        "edits_visible": 14136,
-        "removed": {
-          "budget": 38844635,
-          "rejected": 104585176,
-          "repeated": 58941718,
-          "rerun": 122145914,
-          "stale": 172502144
+        "edits_visible": 14170,
+        "saved": {
+          "budget": 35108250,
+          "rejected": 92243374,
+          "repeated": 57230419,
+          "rerun": 85528293,
+          "stale": 154485959
         }
       }
     },
@@ -270,38 +270,38 @@
       "method": "ballast to 8k",
       "all": {
         "points": 168146,
-        "tokens": 1100567531,
+        "tokens": 1108746351,
         "stale_tokens": 0,
-        "live_lines": 27834239,
-        "live_lines_kept": 16244128,
+        "live_lines": 28245030,
+        "live_lines_kept": 16318665,
         "names": 118652,
-        "names_kept": 115030,
+        "names_kept": 115228,
         "edits": 49889,
-        "edits_visible": 41096,
-        "removed": {
-          "budget": 198199971,
-          "rejected": 145042622,
-          "repeated": 77994324,
-          "rerun": 169442600,
-          "stale": 282424179
+        "edits_visible": 41158,
+        "saved": {
+          "budget": 201465841,
+          "rejected": 132993960,
+          "repeated": 76568835,
+          "rerun": 146145451,
+          "stale": 249305352
         }
       },
       "long": {
         "points": 47576,
-        "tokens": 453376751,
+        "tokens": 454225307,
         "stale_tokens": 0,
-        "live_lines": 11996747,
-        "live_lines_kept": 3335807,
+        "live_lines": 12146755,
+        "live_lines_kept": 3327498,
         "names": 7804,
-        "names_kept": 6356,
+        "names_kept": 6348,
         "edits": 16075,
-        "edits_visible": 10374,
-        "removed": {
-          "budget": 146811984,
-          "rejected": 104585176,
-          "repeated": 58941718,
-          "rerun": 122145914,
-          "stale": 172502144
+        "edits_visible": 10372,
+        "saved": {
+          "budget": 150033556,
+          "rejected": 97564562,
+          "repeated": 58086333,
+          "rerun": 111155583,
+          "stale": 157941521
         }
       }
     }

@@ -125,8 +125,8 @@ fn print(report: &Report) {
         return;
     };
     let full = all.first().map_or(0, |(_, tally)| tally.tokens);
-    println!("\nwhat ballast removed, as a share of the full history");
-    for (reason, tokens) in &ours.all.removed {
+    println!("\ntokens ballast saved, by reason, as a share of the full history");
+    for (reason, tokens) in &ours.all.saved {
         println!("{reason:<10} {:>8}", percent(*tokens, full));
     }
 }

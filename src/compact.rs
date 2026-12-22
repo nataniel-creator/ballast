@@ -1,6 +1,6 @@
-//! The method. First drop what is wrong or duplicated: file views whose lines were edited
-//! afterwards, views shown again later, previews of rejected edits, earlier runs of a command
-//! that was run again. Then, if a budget is set, replace the oldest remaining tool output
+//! The method. First drop what is wrong or duplicated: the part of a file view from the
+//! first line edited afterwards, views shown again later, previews of rejected edits, earlier
+//! runs of a command that was run again. Then, if a budget is set, replace the oldest remaining tool output
 //! with one-line notes until the context fits, and shorten the oldest notes if it still
 //! does not. What the assistant and the user wrote is never touched.
 
@@ -11,6 +11,7 @@ use crate::transcript::{Counter, Entry, Kind, LaterChanges, Reason, Slot, contex
 
 const PREVIEW: &str = "This is how your edit would have looked if applied";
 const SHORT_NOTE: &str = "[omitted]";
+const HEADER: &str = "[File: ";
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Limits {
@@ -34,16 +35,22 @@ pub fn compact(entries: &[Entry], upto: usize, limits: Limits, counter: &Counter
         let note = match &entry.kind {
             Kind::Prose => None,
             Kind::View { file, first, last } => {
-                if later.touch(file, *last) {
-                    Some((Reason::Stale, stale_note(file, *first, *last)))
-                } else {
-                    let windows = shown.entry(file).or_default();
-                    if covered(windows, *first, *last) {
-                        Some((Reason::Repeated, repeated_note(file, *first, *last)))
-                    } else {
-                        windows.push((*first, *last));
-                        None
+                let current = later.current_upto(file, *last);
+                let windows = shown.entry(file).or_default();
+                if current < *last {
+                    let part = (current >= *first && !covered(windows, *first, current))
+                        .then(|| trimmed_view(&entry.text, file, current, *last))
+                        .flatten();
+                    if part.is_some() {
+                        windows.push((*first, current));
                     }
+                    let note = part.unwrap_or_else(|| stale_note(file, *first, *last));
+                    Some((Reason::Stale, note))
+                } else if covered(windows, *first, *last) {
+                    Some((Reason::Repeated, repeated_note(file, *first, *last)))
+                } else {
+                    windows.push((*first, *last));
+                    None
                 }
             }
             Kind::Rejected => Some((Reason::Rejected, rejected_note(&entry.text))),
@@ -81,11 +88,13 @@ fn enforce(
         if total <= budget {
             return;
         }
-        if slots[index] != Slot::Kept {
+        let trimmed = matches!(&slots[index], Slot::Stub { text, .. } if text.contains(HEADER));
+        if slots[index] != Slot::Kept && !trimmed {
             continue;
         }
         let entry = &entries[index];
         let text = match &entry.kind {
+            Kind::View { file, first, last } if trimmed => stale_note(file, *first, *last),
             Kind::View { file, first, last } => budget_view_note(file, *first, *last),
             Kind::Output { .. } => output_note(&entry.text, "this command"),
             Kind::Rejected => rejected_note(&entry.text),
@@ -100,11 +109,7 @@ fn enforce(
         if total <= budget {
             return;
         }
-        let before = match &slots[index] {
-            Slot::Kept => entries[index].tokens,
-            Slot::Stub { tokens, .. } => *tokens,
-            Slot::Dropped => continue,
-        };
+        let before = size(&entries[index], &slots[index]);
         if before > short {
             let reason = match &slots[index] {
                 Slot::Stub { reason, .. } => *reason,
@@ -120,10 +125,18 @@ fn enforce(
     }
 }
 
+fn size(entry: &Entry, slot: &Slot) -> usize {
+    match slot {
+        Slot::Kept => entry.tokens,
+        Slot::Stub { tokens, .. } => *tokens,
+        Slot::Dropped => 0,
+    }
+}
+
 /// Swaps an entry for a note, unless the note would not be shorter.
 fn replace(slot: &mut Slot, entry: &Entry, text: String, reason: Reason, counter: &Counter) {
     let tokens = counter.count(&text);
-    if tokens < entry.tokens {
+    if tokens < size(entry, slot) {
         *slot = Slot::Stub {
             text,
             tokens,
@@ -146,6 +159,25 @@ fn covered(windows: &[(u32, u32)], first: u32, last: u32) -> bool {
         }
     }
     false
+}
+
+/// The view up to line `current`, with a note in place of the rest.
+fn trimmed_view(text: &str, file: &str, current: u32, last: u32) -> Option<String> {
+    let mut offset = text.find(HEADER)?;
+    for line in text[offset..].split_inclusive('\n') {
+        let number = line
+            .split_once(':')
+            .and_then(|(number, _)| number.parse::<u32>().ok());
+        if number.is_some_and(|number| number > current) {
+            let kept = &text[..offset];
+            let from = current + 1;
+            return Some(format!(
+                "{kept}[{file} lines {from}-{last} omitted: edited after this was shown]"
+            ));
+        }
+        offset += line.len();
+    }
+    None
 }
 
 fn stale_note(file: &str, first: u32, last: u32) -> String {
@@ -220,6 +252,47 @@ mod tests {
         assert_eq!(reason(&slots[3]), None, "lines 1-100 are above the edit");
         assert_eq!(reason(&slots[5]), Some(Reason::Stale));
         assert_eq!(reason(&slots[7]), None);
+    }
+
+    #[test]
+    fn lines_above_an_edit_stay() {
+        let mut log = start();
+        log.push(say("open a.py"));
+        log.push(see(window(A, 1, 100, 300, A)));
+        log.push(say("goto 80"));
+        log.push(see(window(A, 31, 130, 300, A)));
+        log.push(say("edit 60:60\nx\nend_of_edit"));
+        log.push(see(window(A, 10, 110, 300, A)));
+
+        let (entries, slots) = run(log.clone(), Limits::default());
+        let Slot::Stub { text, reason, .. } = &slots[3] else {
+            panic!("expected a stub")
+        };
+        assert_eq!(*reason, Reason::Stale);
+        assert!(text.contains("\n9:line 9 of") && text.contains("\n59:line 59 of"));
+        assert!(!text.contains("\n60:line 60 of"));
+        assert!(text.ends_with("[/repo/a.py lines 60-100 omitted: edited after this was shown]"));
+        let Slot::Stub { text, .. } = &slots[5] else {
+            panic!("expected a stub")
+        };
+        assert!(
+            !text.contains(HEADER),
+            "lines 31-59 are in the views around it"
+        );
+
+        let full = context_tokens(&entries, &vec![Slot::Kept; entries.len()]);
+        let (_, slots) = run(
+            log,
+            Limits {
+                budget: Some(full / 3),
+                keep_last: 1,
+            },
+        );
+        let Slot::Stub { text, reason, .. } = &slots[3] else {
+            panic!("expected a stub")
+        };
+        assert_eq!(*reason, Reason::Budget);
+        assert!(!text.contains(HEADER));
     }
 
     #[test]

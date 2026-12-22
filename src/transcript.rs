@@ -122,27 +122,29 @@ impl<'a> LaterChanges<'a> {
         }
     }
 
-    pub fn touch(&self, file: &str, last_line: u32) -> bool {
-        let first_changed = self
+    /// Last line of a view ending at `last` that no later change can have touched.
+    /// A result below the view's first line means none of it is current any more.
+    pub fn current_upto(&self, file: &str, last: u32) -> u32 {
+        let changed = self
             .files
             .get(file)
             .copied()
             .into_iter()
             .chain(self.any)
             .min();
-        first_changed.is_some_and(|line| line <= last_line)
+        changed.map_or(last, |line| last.min(line.saturating_sub(1)))
     }
 }
 
-/// For every entry before `upto`: is it a file view whose lines have changed since?
-pub fn stale_views(entries: &[Entry], upto: usize) -> Vec<bool> {
+/// For every entry before `upto` that is a file view: the last line of it that is still current.
+pub fn current_upto(entries: &[Entry], upto: usize) -> Vec<u32> {
     let mut later = LaterChanges::default();
-    let mut stale = vec![false; upto];
+    let mut current = vec![0; upto];
     for index in (0..upto).rev() {
         if let Kind::View { file, last, .. } = &entries[index].kind {
-            stale[index] = later.touch(file, *last);
+            current[index] = later.current_upto(file, *last);
         }
         later.add(&entries[index].changes);
     }
-    stale
+    current
 }
