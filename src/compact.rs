@@ -71,8 +71,9 @@ fn enforce(
     keep_last: usize,
     counter: &Counter,
 ) {
-    let observations: Vec<usize> =
-        (0..entries.len()).filter(|&index| entries[index].is_observation()).collect();
+    let observations: Vec<usize> = (0..entries.len())
+        .filter(|&index| entries[index].is_observation())
+        .collect();
     let evictable = &observations[..observations.len().saturating_sub(keep_last.max(1))];
     let mut total = context_tokens(entries, slots);
 
@@ -109,7 +110,11 @@ fn enforce(
                 Slot::Stub { reason, .. } => *reason,
                 _ => Reason::Budget,
             };
-            slots[index] = Slot::Stub { text: SHORT_NOTE.into(), tokens: short, reason };
+            slots[index] = Slot::Stub {
+                text: SHORT_NOTE.into(),
+                tokens: short,
+                reason,
+            };
             total -= before - short;
         }
     }
@@ -119,7 +124,11 @@ fn enforce(
 fn replace(slot: &mut Slot, entry: &Entry, text: String, reason: Reason, counter: &Counter) {
     let tokens = counter.count(&text);
     if tokens < entry.tokens {
-        *slot = Slot::Stub { text, tokens, reason };
+        *slot = Slot::Stub {
+            text,
+            tokens,
+            reason,
+        };
     }
 }
 
@@ -148,7 +157,9 @@ fn repeated_note(file: &str, first: u32, last: u32) -> String {
 }
 
 fn budget_view_note(file: &str, first: u32, last: u32) -> String {
-    format!("[{file} lines {first}-{last} omitted to save space: unchanged since, open the file to see them]")
+    format!(
+        "[{file} lines {first}-{last} omitted to save space: unchanged since, open the file to see them]"
+    )
 }
 
 fn rejected_note(text: &str) -> String {
@@ -159,8 +170,14 @@ fn rejected_note(text: &str) -> String {
 fn output_note(text: &str, what: &str) -> String {
     let body = &text[..text.len() - footer(text).len()];
     let lines = body.lines().count();
-    let last: String =
-        body.lines().rev().find(|line| !line.trim().is_empty()).unwrap_or("").chars().take(200).collect();
+    let last: String = body
+        .lines()
+        .rev()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or("")
+        .chars()
+        .take(200)
+        .collect();
     format!("[output of {what} omitted: {lines} lines, ending with: {last}]")
 }
 
@@ -219,8 +236,16 @@ mod tests {
 
         let (_, slots) = run(log, Limits::default());
         assert_eq!(reason(&slots[3]), Some(Reason::Repeated));
-        assert_eq!(reason(&slots[5]), None, "lines 111-200 appear nowhere later");
-        assert_eq!(reason(&slots[7]), None, "only later views count, and they stop at line 100");
+        assert_eq!(
+            reason(&slots[5]),
+            None,
+            "lines 111-200 appear nowhere later"
+        );
+        assert_eq!(
+            reason(&slots[7]),
+            None,
+            "only later views count, and they stop at line 100"
+        );
         assert_eq!(reason(&slots[9]), None);
     }
 
@@ -236,12 +261,18 @@ mod tests {
         log.push(see(rejected.clone()));
 
         let (_, slots) = run(log.clone(), Limits::default());
-        assert_eq!(slots[3], Slot::Kept, "the newest observation is never touched");
+        assert_eq!(
+            slots[3],
+            Slot::Kept,
+            "the newest observation is never touched"
+        );
 
         log.push(say("edit 5:5\nx\nend_of_edit"));
         log.push(see(window(A, 1, 100, 300, A)));
         let (_, slots) = run(log, Limits::default());
-        let Slot::Stub { text, reason, .. } = &slots[3] else { panic!("expected a stub") };
+        let Slot::Stub { text, reason, .. } = &slots[3] else {
+            panic!("expected a stub")
+        };
         assert_eq!(*reason, Reason::Rejected);
         assert!(text.contains("E999 IndentationError"));
         assert!(!text.contains("line 30 of"));
@@ -260,7 +291,9 @@ mod tests {
         log.push(see(output("all good")));
 
         let (_, slots) = run(log, Limits::default());
-        let Slot::Stub { text, reason, .. } = &slots[3] else { panic!("expected a stub") };
+        let Slot::Stub { text, reason, .. } = &slots[3] else {
+            panic!("expected a stub")
+        };
         assert_eq!(*reason, Reason::Rerun);
         assert!(text.contains("ending with: ValueError: boom"));
         assert_eq!(slots[5], Slot::Kept);
@@ -284,16 +317,33 @@ mod tests {
         assert!(untouched.iter().all(|slot| *slot == Slot::Kept));
         let full = context_tokens(&entries, &untouched);
 
-        let (_, slots) = run(log.clone(), Limits { budget: Some(full - 10), keep_last: 1 });
+        let (_, slots) = run(
+            log.clone(),
+            Limits {
+                budget: Some(full - 10),
+                keep_last: 1,
+            },
+        );
         assert_eq!(reason(&slots[3]), Some(Reason::Budget));
         assert_eq!(slots[5], Slot::Kept);
 
-        let (entries, slots) = run(log, Limits { budget: Some(0), keep_last: 1 });
+        let (entries, slots) = run(
+            log,
+            Limits {
+                budget: Some(0),
+                keep_last: 1,
+            },
+        );
         assert!(matches!(&slots[3], Slot::Stub { text, .. } if text == SHORT_NOTE));
         assert_eq!(reason(&slots[5]), Some(Reason::Budget));
         assert_eq!(reason(&slots[7]), Some(Reason::Budget));
         assert_eq!(slots[9], Slot::Kept);
-        assert!(slots.iter().zip(&entries).all(|(slot, entry)| entry.is_observation() || *slot == Slot::Kept));
+        assert!(
+            slots
+                .iter()
+                .zip(&entries)
+                .all(|(slot, entry)| entry.is_observation() || *slot == Slot::Kept)
+        );
     }
 
     #[test]
@@ -303,7 +353,13 @@ mod tests {
         log.push(see(output("a")));
         log.push(say("ls"));
         log.push(see(output("a")));
-        let (entries, slots) = run(log, Limits { budget: Some(0), keep_last: 1 });
+        let (entries, slots) = run(
+            log,
+            Limits {
+                budget: Some(0),
+                keep_last: 1,
+            },
+        );
         let kept: usize = entries.iter().map(|entry| entry.tokens).sum();
         assert!(context_tokens(&entries, &slots) <= kept);
     }

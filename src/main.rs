@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
@@ -57,15 +57,21 @@ fn main() -> Result<()> {
 }
 
 fn percent(part: u64, whole: u64) -> String {
-    if whole == 0 { "-".into() } else { format!("{:.1}%", 100.0 * part as f64 / whole as f64) }
+    if whole == 0 {
+        "-".into()
+    } else {
+        format!("{:.1}%", 100.0 * part as f64 / whole as f64)
+    }
 }
 
 fn table(title: &str, rows: &[(&str, &Tally)]) {
-    let Some(full) = rows.first().map(|(_, tally)| tally.tokens) else { return };
+    let Some(full) = rows.first().map(|(_, tally)| tally.tokens) else {
+        return;
+    };
     println!("\n{title}");
     println!(
         "{:<18} {:>9} {:>8} {:>8} {:>10} {:>10} {:>12}",
-        "method", "tokens", "of full", "stale", "code kept", "names kept", "edit target"
+        "method", "tokens", "of full", "stale", "code kept", "tool names", "edit target"
     );
     for (name, tally) in rows {
         println!(
@@ -82,17 +88,42 @@ fn table(title: &str, rows: &[(&str, &Tally)]) {
 }
 
 fn print(report: &Report) {
-    let all: Vec<_> = report.rows.iter().map(|row| (row.method.as_str(), &row.all)).collect();
-    let long: Vec<_> = report.rows.iter().map(|row| (row.method.as_str(), &row.long)).collect();
+    let all: Vec<_> = report
+        .rows
+        .iter()
+        .map(|row| (row.method.as_str(), &row.all))
+        .collect();
+    let long: Vec<_> = report
+        .rows
+        .iter()
+        .map(|row| (row.method.as_str(), &row.long))
+        .collect();
     let points = all.first().map_or(0, |(_, tally)| tally.points);
     println!("{} runs, {} agent actions", report.trajectories, points);
+    let check = &report.recheck;
+    println!("\nchange tracking, checked on lines the agent was shown again later");
+    println!(
+        "kept as current  {:>9} lines, {} read the same later",
+        check.kept_lines,
+        percent(check.kept_same, check.kept_lines)
+    );
+    println!(
+        "marked stale     {:>9} lines, {} read the same later",
+        check.stale_lines,
+        percent(check.stale_same, check.stale_lines)
+    );
     table("all actions", &all);
     table(
-        &format!("actions taken with {}k tokens or more of history", report.long_context_tokens / 1000),
+        &format!(
+            "actions taken with {}k tokens or more of history",
+            report.long_context_tokens / 1000
+        ),
         &long,
     );
 
-    let Some(ours) = report.rows.iter().find(|row| row.method == "ballast") else { return };
+    let Some(ours) = report.rows.iter().find(|row| row.method == "ballast") else {
+        return;
+    };
     let full = all.first().map_or(0, |(_, tally)| tally.tokens);
     println!("\nwhat ballast removed, as a share of the full history");
     for (reason, tokens) in &ours.all.removed {
@@ -100,11 +131,19 @@ fn print(report: &Report) {
     }
 }
 
-fn show(file: &PathBuf, row: usize, budget: Option<usize>) -> Result<()> {
+fn show(file: &Path, row: usize, budget: Option<usize>) -> Result<()> {
     let one = trajectories(file)?.nth(row).context("no such row")??;
     let counter = Counter::new();
     let entries = sweagent::parse(one.messages, &counter);
-    let slots = compact(&entries, entries.len(), Limits { budget, keep_last: 5 }, &counter);
+    let slots = compact(
+        &entries,
+        entries.len(),
+        Limits {
+            budget,
+            keep_last: 5,
+        },
+        &counter,
+    );
     for (entry, slot) in entries.iter().zip(&slots) {
         let who = match entry.role {
             Role::System => "system",
@@ -118,6 +157,11 @@ fn show(file: &PathBuf, row: usize, budget: Option<usize>) -> Result<()> {
         }
     }
     let before: usize = entries.iter().map(|entry| entry.tokens).sum();
-    eprintln!("{}: {} tokens, {} after compaction", one.id, before, context_tokens(&entries, &slots));
+    eprintln!(
+        "{}: {} tokens, {} after compaction",
+        one.id,
+        before,
+        context_tokens(&entries, &slots)
+    );
     Ok(())
 }

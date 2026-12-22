@@ -1,7 +1,7 @@
 //! Replays recorded agent runs. Before every action the agent took, each method builds the
 //! context it would have handed over, and we count what is in it.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs::File;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -24,6 +24,8 @@ pub const LONG_CONTEXT: usize = 16_000;
 
 static IDENTIFIER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"[A-Za-z_][A-Za-z0-9_]{2,}").expect("valid pattern"));
+static NUMBERED_LINE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?m)^(\d+):(.*)$").expect("valid pattern"));
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Method {
@@ -63,9 +65,15 @@ impl Method {
             Method::Full => vec![Slot::Kept; upto],
             Method::Mask(window) => mask(entries, upto, window, counter),
             Method::Truncate(budget) => truncate(entries, upto, budget),
-            Method::Ballast(budget) => {
-                compact(entries, upto, Limits { budget, keep_last: 5 }, counter)
-            }
+            Method::Ballast(budget) => compact(
+                entries,
+                upto,
+                Limits {
+                    budget,
+                    keep_last: 5,
+                },
+                counter,
+            ),
         }
     }
 }
@@ -79,8 +87,8 @@ pub struct Tally {
     /// File lines the agent has seen that are still current, and how many remain visible.
     pub live_lines: u64,
     pub live_lines_kept: u64,
-    /// Names in the agent's next command that occur earlier in the full history,
-    /// and how many still occur in the compacted one.
+    /// Names in the agent's next command that it can only know from tool output,
+    /// and how many of them the compacted context still contains.
     pub names: u64,
     pub names_kept: u64,
     /// `edit a:b` commands, and those whose target lines are visible in current form.
@@ -108,7 +116,7 @@ impl Tally {
 }
 
 #[derive(Clone, Debug, Default, Serialize)]
-pub struct Row2 {
+pub struct MethodResult {
     pub method: String,
     pub all: Tally,
     pub long: Tally,
@@ -118,7 +126,18 @@ pub struct Row2 {
 pub struct Report {
     pub trajectories: u64,
     pub long_context_tokens: usize,
-    pub rows: Vec<Row2>,
+    pub recheck: Recheck,
+    pub rows: Vec<MethodResult>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Recheck {
+    /// Lines of views kept as current that were shown again later, and how many read the same.
+    pub kept_lines: u64,
+    pub kept_same: u64,
+    /// The same for views marked stale. These are expected to differ.
+    pub stale_lines: u64,
+    pub stale_same: u64,
 }
 
 pub struct Trajectory {
@@ -148,7 +167,9 @@ fn trajectory(row: &Row) -> Trajectory {
 }
 
 fn message(field: &Field) -> Option<(Role, String)> {
-    let Field::Group(group) = field else { return None };
+    let Field::Group(group) = field else {
+        return None;
+    };
     let mut role = None;
     let mut text = None;
     let mut system_prompt = None;
@@ -174,13 +195,21 @@ pub fn replay(files: &[impl AsRef<Path>], limit: usize, methods: &[Method]) -> R
     let counter = Counter::new();
     let mut totals = vec![[Tally::default(), Tally::default()]; methods.len()];
     let mut seen = 0u64;
+    let mut checked = Recheck::default();
 
     let mut flush = |batch: &mut Vec<Trajectory>| {
-        let partial: Vec<Vec<[Tally; 2]>> = std::mem::take(batch)
+        let partial: Vec<(Vec<[Tally; 2]>, Recheck)> = std::mem::take(batch)
             .into_par_iter()
-            .map(|one| measure(&sweagent::parse(one.messages, &counter), methods, &counter))
+            .map(|one| {
+                let entries = sweagent::parse(one.messages, &counter);
+                (measure(&entries, methods, &counter), recheck(&entries))
+            })
             .collect();
-        for tallies in partial {
+        for (tallies, one) in partial {
+            checked.kept_lines += one.kept_lines;
+            checked.kept_same += one.kept_same;
+            checked.stale_lines += one.stale_lines;
+            checked.stale_same += one.stale_same;
             for (total, tally) in totals.iter_mut().zip(tallies) {
                 total[0].add(&tally[0]);
                 total[1].add(&tally[1]);
@@ -206,33 +235,82 @@ pub fn replay(files: &[impl AsRef<Path>], limit: usize, methods: &[Method]) -> R
     let rows = methods
         .iter()
         .zip(totals)
-        .map(|(method, [all, long])| Row2 { method: method.name(), all, long })
+        .map(|(method, [all, long])| MethodResult {
+            method: method.name(),
+            all,
+            long,
+        })
         .collect();
-    Ok(Report { trajectories: seen, long_context_tokens: LONG_CONTEXT, rows })
+    Ok(Report {
+        trajectories: seen,
+        long_context_tokens: LONG_CONTEXT,
+        recheck: checked,
+        rows,
+    })
 }
 
 fn names(text: &str) -> impl Iterator<Item = &str> {
     IDENTIFIER.find_iter(text).map(|found| found.as_str())
 }
 
-fn lines<'a>(entry: &'a Entry) -> impl Iterator<Item = (&'a str, u32)> {
+fn lines(entry: &Entry) -> impl Iterator<Item = (&str, u32)> {
     let window = match &entry.kind {
         Kind::View { file, first, last } => Some((file.as_str(), *first..=*last)),
         _ => None,
     };
-    window.into_iter().flat_map(|(file, range)| range.map(move |line| (file, line)))
+    window
+        .into_iter()
+        .flat_map(|(file, range)| range.map(move |line| (file, line)))
+}
+
+/// Checks the change tracking against the log itself, using lines that were shown more
+/// than once. Lines kept as current should read the same in the newest view of them.
+pub fn recheck(entries: &[Entry]) -> Recheck {
+    let stale = stale_views(entries, entries.len());
+    let mut newest: HashMap<(&str, u32), &str> = HashMap::new();
+    let mut found = Recheck::default();
+    for (entry, stale) in entries.iter().zip(&stale).rev() {
+        let Kind::View { file, .. } = &entry.kind else {
+            continue;
+        };
+        let window = &entry.text[..entry.text.len() - sweagent::footer(&entry.text).len()];
+        for line in NUMBERED_LINE.captures_iter(window) {
+            let Ok(number) = line[1].parse::<u32>() else {
+                continue;
+            };
+            let text = line.get(2).map_or("", |found| found.as_str()).trim_end();
+            let Some(later) = newest.get(&(file.as_str(), number)) else {
+                newest.insert((file, number), text);
+                continue;
+            };
+            let same = (*later == text) as u64;
+            if *stale {
+                found.stale_lines += 1;
+                found.stale_same += same;
+            } else {
+                found.kept_lines += 1;
+                found.kept_same += same;
+            }
+        }
+    }
+    found
 }
 
 pub fn measure(entries: &[Entry], methods: &[Method], counter: &Counter) -> Vec<[Tally; 2]> {
     let mut tallies = vec![[Tally::default(), Tally::default()]; methods.len()];
-    let words: Vec<HashSet<&str>> = entries.iter().map(|entry| names(&entry.text).collect()).collect();
+    let words: Vec<HashSet<&str>> = entries
+        .iter()
+        .map(|entry| names(&entry.text).collect())
+        .collect();
     let mut open = None;
 
     for (at, entry) in entries.iter().enumerate() {
         if entry.role == Role::User {
             open = sweagent::open_file(&entry.text);
         }
-        let Some(command) = (entry.role == Role::Assistant).then(|| sweagent::command(&entry.text)).flatten()
+        let Some(command) = (entry.role == Role::Assistant)
+            .then(|| sweagent::command(&entry.text))
+            .flatten()
         else {
             continue;
         };
@@ -242,10 +320,20 @@ pub fn measure(entries: &[Entry], methods: &[Method], counter: &Counter) -> Vec<
         }
 
         let stale = stale_views(entries, at);
-        let live: HashSet<(&str, u32)> =
-            history.iter().zip(&stale).filter(|(_, stale)| !**stale).flat_map(|(entry, _)| lines(entry)).collect();
-        let wanted: HashSet<&str> =
-            names(command).filter(|name| words[..at].iter().any(|set| set.contains(name))).collect();
+        let live: HashSet<(&str, u32)> = history
+            .iter()
+            .zip(&stale)
+            .filter(|(_, stale)| !**stale)
+            .flat_map(|(entry, _)| lines(entry))
+            .collect();
+        let known_from = |name: &str, tool_output: bool| {
+            (0..at).any(|index| {
+                history[index].is_observation() == tool_output && words[index].contains(name)
+            })
+        };
+        let wanted: HashSet<&str> = names(command)
+            .filter(|name| known_from(name, true) && !known_from(name, false))
+            .collect();
         let target = sweagent::edit_range(command)
             .zip(open)
             .filter(|((start, end), _)| start <= end);
@@ -269,8 +357,9 @@ pub fn measure(entries: &[Entry], methods: &[Method], counter: &Counter) -> Vec<
                     Slot::Kept => visible.extend(lines(entry)),
                     Slot::Stub { text, reason, .. } => {
                         note_words.extend(names(text));
-                        *one.removed.entry(format!("{reason:?}").to_lowercase()).or_default() +=
-                            entry.tokens as u64;
+                        *one.removed
+                            .entry(format!("{reason:?}").to_lowercase())
+                            .or_default() += entry.tokens as u64;
                     }
                     Slot::Dropped => {
                         *one.removed.entry("dropped".into()).or_default() += entry.tokens as u64;
@@ -282,12 +371,17 @@ pub fn measure(entries: &[Entry], methods: &[Method], counter: &Counter) -> Vec<
                 .iter()
                 .filter(|name| {
                     note_words.contains(*name)
-                        || (0..at).any(|index| slots[index] == Slot::Kept && words[index].contains(*name))
+                        || (0..at).any(|index| {
+                            slots[index] == Slot::Kept
+                                && history[index].is_observation()
+                                && words[index].contains(*name)
+                        })
                 })
                 .count() as u64;
             if let Some(((start, end), file)) = target {
                 one.edits = 1;
-                one.edits_visible = (start..=end).all(|line| visible.contains(&(file, line))) as u64;
+                one.edits_visible =
+                    (start..=end).all(|line| visible.contains(&(file, line))) as u64;
             }
             tally[0].add(&one);
             if full >= LONG_CONTEXT {
@@ -352,10 +446,52 @@ mod tests {
     }
 
     #[test]
+    fn repeated_lines_are_compared() {
+        let mut log = start();
+        log.push(say("open a.py"));
+        log.push(see(window(A, 1, 100, 300, A)));
+        log.push(say("goto 80"));
+        log.push(see(window(A, 31, 130, 300, A)));
+        log.push(say("edit 200:200\nx\nend_of_edit"));
+        log.push(see(
+            window(A, 150, 250, 300, A).replace("line 200 of", "changed")
+        ));
+        log.push(say("goto 60"));
+        log.push(see(
+            window(A, 11, 110, 300, A).replace("line 50 of", "silently changed")
+        ));
+        let entries = sweagent::parse(log, &Counter::new());
+        let found = recheck(&entries);
+        assert_eq!((found.kept_lines, found.kept_same), (80 + 90, 79 + 89));
+        assert_eq!(found.stale_lines, 0);
+    }
+
+    #[test]
+    fn stale_lines_are_compared_separately() {
+        let mut log = start();
+        log.push(say("open a.py"));
+        log.push(see(window(A, 1, 100, 300, A)));
+        log.push(say("edit 50:50\nx\nend_of_edit"));
+        log.push(see(
+            window(A, 1, 100, 300, A).replace("line 50 of", "changed")
+        ));
+        let found = recheck(&sweagent::parse(log, &Counter::new()));
+        assert_eq!(
+            (found.stale_lines, found.stale_same),
+            (100, 99),
+            "a view is stale as a whole"
+        );
+        assert_eq!(found.kept_lines, 0);
+    }
+
+    #[test]
     fn masking_everything_loses_names_and_edit_targets() {
         let masked = tally(Method::Mask(0));
         assert_eq!(masked.live_lines_kept, 0);
         assert_eq!(masked.edits_visible, 0);
-        assert!(masked.names_kept < masked.names, "frobnicate_widget only appeared in tool output");
+        assert!(
+            masked.names_kept < masked.names,
+            "frobnicate_widget only appeared in tool output"
+        );
     }
 }

@@ -14,10 +14,17 @@ pub enum Kind {
     /// Prompts, the task and everything the assistant wrote. Never compacted.
     Prose,
     /// A window of a file, lines `first..=last`.
-    View { file: String, first: u32, last: u32 },
+    View {
+        file: String,
+        first: u32,
+        last: u32,
+    },
     /// Preview of an edit the editor refused to apply.
     Rejected,
-    Output { cwd: String, command: String },
+    Output {
+        cwd: String,
+        command: String,
+    },
 }
 
 /// Something that happened to files on disk right before an entry was recorded.
@@ -58,7 +65,11 @@ pub enum Reason {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Slot {
     Kept,
-    Stub { text: String, tokens: usize, reason: Reason },
+    Stub {
+        text: String,
+        tokens: usize,
+        reason: Reason,
+    },
     Dropped,
 }
 
@@ -112,7 +123,13 @@ impl<'a> LaterChanges<'a> {
     }
 
     pub fn touch(&self, file: &str, last_line: u32) -> bool {
-        let first_changed = self.files.get(file).copied().into_iter().chain(self.any).min();
+        let first_changed = self
+            .files
+            .get(file)
+            .copied()
+            .into_iter()
+            .chain(self.any)
+            .min();
         first_changed.is_some_and(|line| line <= last_line)
     }
 }

@@ -12,10 +12,17 @@ pub fn mask(entries: &[Entry], upto: usize, window: usize, counter: &Counter) ->
             continue;
         }
         if newer >= window {
-            let text = format!("Old environment output: ({} lines omitted)", entry.text.lines().count());
+            let text = format!(
+                "Old environment output: ({} lines omitted)",
+                entry.text.lines().count()
+            );
             let tokens = counter.count(&text);
             if tokens < entry.tokens {
-                slots[index] = Slot::Stub { text, tokens, reason: Reason::Masked };
+                slots[index] = Slot::Stub {
+                    text,
+                    tokens,
+                    reason: Reason::Masked,
+                };
             }
         }
         newer += 1;
@@ -58,8 +65,9 @@ mod tests {
     fn mask_keeps_the_newest_outputs() {
         let entries = log();
         let slots = mask(&entries, entries.len(), 2, &Counter::new());
-        let masked: Vec<usize> =
-            (0..slots.len()).filter(|&index| matches!(slots[index], Slot::Stub { .. })).collect();
+        let masked: Vec<usize> = (0..slots.len())
+            .filter(|&index| matches!(slots[index], Slot::Stub { .. }))
+            .collect();
         assert_eq!(masked, vec![3, 5]);
         assert_eq!(slots[1], Slot::Kept, "the task is not tool output");
     }
@@ -70,7 +78,9 @@ mod tests {
         let head: usize = entries[..2].iter().map(|entry| entry.tokens).sum();
         let tail: usize = entries[8..].iter().map(|entry| entry.tokens).sum();
         let slots = truncate(&entries, entries.len(), head + tail);
-        let kept: Vec<usize> = (0..slots.len()).filter(|&index| slots[index] == Slot::Kept).collect();
+        let kept: Vec<usize> = (0..slots.len())
+            .filter(|&index| slots[index] == Slot::Kept)
+            .collect();
         assert_eq!(kept, vec![0, 1, 8, 9]);
     }
 }

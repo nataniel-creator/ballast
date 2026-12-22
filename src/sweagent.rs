@@ -45,7 +45,9 @@ pub fn open_file(observation: &str) -> Option<&str> {
 
 /// The prompt lines the environment appends to every observation.
 pub fn footer(observation: &str) -> &str {
-    observation.rfind("\n(Open file:").map_or("", |start| &observation[start..])
+    observation
+        .rfind("\n(Open file:")
+        .map_or("", |start| &observation[start..])
 }
 
 pub fn parse(messages: Vec<(Role, String)>, counter: &Counter) -> Vec<Entry> {
@@ -73,7 +75,13 @@ pub fn parse(messages: Vec<(Role, String)>, counter: &Counter) -> Vec<Entry> {
             Role::System => {}
         }
         let tokens = counter.count(&text);
-        entries.push(Entry { role, text, kind, changes, tokens });
+        entries.push(Entry {
+            role,
+            text,
+            kind,
+            changes,
+            tokens,
+        });
     }
     entries
 }
@@ -91,7 +99,9 @@ fn observe(
     if let Some(header) = HEADER.captures(text) {
         let file = header[1].to_owned();
         let window = &text[header.get(0).unwrap().end()..];
-        let mut numbers = NUMBERED.captures_iter(window).filter_map(|n| n[1].parse::<u32>().ok());
+        let mut numbers = NUMBERED
+            .captures_iter(window)
+            .filter_map(|n| n[1].parse::<u32>().ok());
         if let Some(first) = numbers.next() {
             let last = numbers.last().unwrap_or(first).max(first);
             let verb = command.split_whitespace().next().unwrap_or("");
@@ -101,7 +111,10 @@ fn observe(
                 _ => None,
             };
             let changes = from_line
-                .map(|from_line| Change { file: Some(file.clone()), from_line })
+                .map(|from_line| Change {
+                    file: Some(file.clone()),
+                    from_line,
+                })
                 .into_iter()
                 .collect();
             return (Kind::View { file, first, last }, changes);
@@ -109,17 +122,29 @@ fn observe(
     }
 
     let changes = if REWRITES_TREE.is_match(command) {
-        vec![Change { file: None, from_line: 1 }]
+        vec![Change {
+            file: None,
+            from_line: 1,
+        }]
     } else if WRITES_FILE.is_match(command) {
         seen_files
             .iter()
             .filter(|file| command.contains(file.rsplit('/').next().unwrap_or(file)))
-            .map(|file| Change { file: Some(file.clone()), from_line: 1 })
+            .map(|file| Change {
+                file: Some(file.clone()),
+                from_line: 1,
+            })
             .collect()
     } else {
         Vec::new()
     };
-    (Kind::Output { cwd: cwd.to_owned(), command: command.to_owned() }, changes)
+    (
+        Kind::Output {
+            cwd: cwd.to_owned(),
+            command: command.to_owned(),
+        },
+        changes,
+    )
 }
 
 #[cfg(test)]
@@ -127,7 +152,9 @@ pub(crate) mod tests {
     use super::*;
 
     pub fn window(file: &str, first: u32, last: u32, total: u32, open: &str) -> String {
-        let lines: String = (first..=last).map(|n| format!("{n}:line {n} of {file}\n")).collect();
+        let lines: String = (first..=last)
+            .map(|n| format!("{n}:line {n} of {file}\n"))
+            .collect();
         format!(
             "[File: {file} ({total} lines total)]\n{lines}\n(Open file: {open})\n(Current directory: /repo)\nbash-$"
         )
@@ -138,7 +165,10 @@ pub(crate) mod tests {
     }
 
     pub fn say(command: &str) -> (Role, String) {
-        (Role::Assistant, format!("Let me do this.\n```\n{command}\n```\n"))
+        (
+            Role::Assistant,
+            format!("Let me do this.\n```\n{command}\n```\n"),
+        )
     }
 
     pub fn see(text: String) -> (Role, String) {
@@ -167,24 +197,40 @@ pub(crate) mod tests {
         log.push(say("python run.py"));
         log.push(see(output("Traceback\nValueError: boom")));
         log.push(say("edit 40:41\nx = 1\nend_of_edit"));
-        log.push(see(format!("{REJECTED}(s).\nERRORS:\n- E999\n{}", output(""))));
+        log.push(see(format!(
+            "{REJECTED}(s).\nERRORS:\n- E999\n{}",
+            output("")
+        )));
         log.push(say("edit 40:41\n    x = 1\nend_of_edit"));
         log.push(see(window("/repo/a.py", 1, 100, 250, "/repo/a.py")));
 
         let entries = parse(log, &Counter::new());
         assert_eq!(entries[1].kind, Kind::Prose);
         assert!(!entries[1].is_observation());
-        assert_eq!(entries[3].kind, Kind::View { file: "/repo/a.py".into(), first: 1, last: 100 });
+        assert_eq!(
+            entries[3].kind,
+            Kind::View {
+                file: "/repo/a.py".into(),
+                first: 1,
+                last: 100
+            }
+        );
         assert!(entries[3].changes.is_empty());
         assert_eq!(
             entries[5].kind,
-            Kind::Output { cwd: "/repo".into(), command: "python run.py".into() }
+            Kind::Output {
+                cwd: "/repo".into(),
+                command: "python run.py".into()
+            }
         );
         assert_eq!(entries[7].kind, Kind::Rejected);
         assert!(entries[7].changes.is_empty());
         assert_eq!(
             entries[9].changes,
-            vec![Change { file: Some("/repo/a.py".into()), from_line: 40 }]
+            vec![Change {
+                file: Some("/repo/a.py".into()),
+                from_line: 40
+            }]
         );
         assert!(entries.iter().all(|entry| entry.tokens > 0));
     }
@@ -206,10 +252,19 @@ pub(crate) mod tests {
         let entries = parse(log, &Counter::new());
         assert_eq!(
             entries[5].changes,
-            vec![Change { file: Some("/repo/a.py".into()), from_line: 1 }]
+            vec![Change {
+                file: Some("/repo/a.py".into()),
+                from_line: 1
+            }]
         );
         assert!(entries[7].changes.is_empty());
-        assert_eq!(entries[9].changes, vec![Change { file: None, from_line: 1 }]);
+        assert_eq!(
+            entries[9].changes,
+            vec![Change {
+                file: None,
+                from_line: 1
+            }]
+        );
         assert!(entries[11].changes.is_empty());
     }
 
