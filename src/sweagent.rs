@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use crate::transcript::{Change, Counter, Entry, Kind, Role};
+use crate::transcript::{Change, Counter, Entry, Kind, Role, shell_changes};
 
 const REJECTED: &str = "Your proposed edit has introduced new syntax error";
 
@@ -20,12 +20,6 @@ static NUMBERED: LazyLock<Regex> = LazyLock::new(|| re(r"(?m)^(\d+):"));
 static EDIT: LazyLock<Regex> = LazyLock::new(|| re(r"^edit\s+(\d+):(\d+)"));
 static OPEN_FILE: LazyLock<Regex> = LazyLock::new(|| re(r"\(Open file: (.+?)\)\n"));
 static DIRECTORY: LazyLock<Regex> = LazyLock::new(|| re(r"\(Current directory: (.+?)\)\n"));
-static REWRITES_TREE: LazyLock<Regex> = LazyLock::new(|| {
-    re(r"\bgit\s+(checkout|stash|reset|restore|apply|revert|clean|pull|merge)\b|\bpatch\s")
-});
-static WRITES_FILE: LazyLock<Regex> =
-    LazyLock::new(|| re(r"\bsed\s+-i|\b(rm|mv|cp|tee|truncate)\s|[^0-9&>]>|^>"));
-
 /// The command an assistant message ends with.
 pub fn command(text: &str) -> Option<&str> {
     let block = FENCE.captures_iter(text).last()?;
@@ -121,29 +115,12 @@ fn observe(
         }
     }
 
-    let changes = if REWRITES_TREE.is_match(command) {
-        vec![Change {
-            file: None,
-            from_line: 1,
-        }]
-    } else if WRITES_FILE.is_match(command) {
-        seen_files
-            .iter()
-            .filter(|file| command.contains(file.rsplit('/').next().unwrap_or(file)))
-            .map(|file| Change {
-                file: Some(file.clone()),
-                from_line: 1,
-            })
-            .collect()
-    } else {
-        Vec::new()
-    };
     (
         Kind::Output {
             cwd: cwd.to_owned(),
             command: command.to_owned(),
         },
-        changes,
+        shell_changes(command, seen_files),
     )
 }
 

@@ -1,6 +1,16 @@
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
+use std::sync::LazyLock;
 
+use regex::Regex;
 use tiktoken_rs::CoreBPE;
+
+static REWRITES_TREE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\bgit\s+(checkout|stash|reset|restore|apply|revert|clean|pull|merge)\b|\bpatch\s")
+        .expect("valid pattern")
+});
+static WRITES_FILE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\bsed\s+-i|\b(rm|mv|cp|tee|truncate)\s|[^0-9&>]>|^>").expect("valid pattern")
+});
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
@@ -147,4 +157,36 @@ pub fn current_upto(entries: &[Entry], upto: usize) -> Vec<u32> {
         later.add(&entries[index].changes);
     }
     current
+}
+
+/// Guesses which of the files shown so far a shell command has changed.
+pub fn shell_changes(command: &str, seen_files: &BTreeSet<String>) -> Vec<Change> {
+    if REWRITES_TREE.is_match(command) {
+        return vec![Change {
+            file: None,
+            from_line: 1,
+        }];
+    }
+    if !WRITES_FILE.is_match(command) {
+        return Vec::new();
+    }
+    seen_files
+        .iter()
+        .filter(|file| command.contains(file.rsplit('/').next().unwrap_or(file)))
+        .map(|file| Change {
+            file: Some(file.clone()),
+            from_line: 1,
+        })
+        .collect()
+}
+
+/// The number a line of a file listing starts with, as in `12:text` or `    12\ttext`.
+pub fn line_number(line: &str) -> Option<u32> {
+    let line = line.trim_start();
+    let rest = line.trim_start_matches(|c: char| c.is_ascii_digit());
+    if rest.starts_with(':') || rest.starts_with('\t') {
+        line[..line.len() - rest.len()].parse().ok()
+    } else {
+        None
+    }
 }

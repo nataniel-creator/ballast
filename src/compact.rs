@@ -7,11 +7,14 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::sweagent::footer;
-use crate::transcript::{Counter, Entry, Kind, LaterChanges, Reason, Slot, context_tokens};
+use crate::transcript::{
+    Counter, Entry, Kind, LaterChanges, Reason, Slot, context_tokens, line_number,
+};
 
 const PREVIEW: &str = "This is how your edit would have looked if applied";
 const SHORT_NOTE: &str = "[omitted]";
 const HEADER: &str = "[File: ";
+const TRIMMED: &str = "omitted: edited after this was shown]";
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Limits {
@@ -88,7 +91,7 @@ fn enforce(
         if total <= budget {
             return;
         }
-        let trimmed = matches!(&slots[index], Slot::Stub { text, .. } if text.contains(HEADER));
+        let trimmed = matches!(&slots[index], Slot::Stub { text, .. } if text.ends_with(TRIMMED));
         if slots[index] != Slot::Kept && !trimmed {
             continue;
         }
@@ -163,17 +166,12 @@ fn covered(windows: &[(u32, u32)], first: u32, last: u32) -> bool {
 
 /// The view up to line `current`, with a note in place of the rest.
 fn trimmed_view(text: &str, file: &str, current: u32, last: u32) -> Option<String> {
-    let mut offset = text.find(HEADER)?;
+    let mut offset = text.find(HEADER).unwrap_or(0);
     for line in text[offset..].split_inclusive('\n') {
-        let number = line
-            .split_once(':')
-            .and_then(|(number, _)| number.parse::<u32>().ok());
-        if number.is_some_and(|number| number > current) {
+        if line_number(line).is_some_and(|number| number > current) {
             let kept = &text[..offset];
             let from = current + 1;
-            return Some(format!(
-                "{kept}[{file} lines {from}-{last} omitted: edited after this was shown]"
-            ));
+            return Some(format!("{kept}[{file} lines {from}-{last} {TRIMMED}"));
         }
         offset += line.len();
     }
