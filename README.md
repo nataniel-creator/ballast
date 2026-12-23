@@ -27,6 +27,16 @@ cargo run --release -- show data/train-00000-of-00012.parquet --row 7
 curl -L --create-dirs -o data/train-00000-of-00012.parquet https://huggingface.co/datasets/nebius/SWE-agent-trajectories/resolve/main/data/train-00000-of-00012.parquet
 ```
 
+## In front of an agent
+
+```
+cargo run --release -- proxy --upstream https://api.openai.com
+```
+
+This listens on `http://127.0.0.1:8484`. Point the agent's API base URL at `http://127.0.0.1:8484/v1` and every chat request is compacted on its way out. The API key and everything else in the request pass through untouched, responses come back as they are, and the only thing printed is the token count before and after. `--budget 16000` turns on step 5.
+
+The proxy understands a shell tool (`bash`, `execute_bash`) and the `str_replace_editor` file tool, which is what SWE-agent and OpenHands give their models. Other names can be set with `--shell-tool` and `--editor-tool`. Results of tools it does not know are only touched by step 4 and step 5. It has been tested against a stand-in API, not yet with a real agent on a real task.
+
 ## Results
 
 6,670 recorded runs with 168,146 agent actions. Before every action each method builds the context it would hand to the model. The table covers the 47,576 actions taken with at least 16k tokens of history, where compaction matters. Tokens are counted with `cl100k_base`.
@@ -56,4 +66,6 @@ Which lines are stale is decided by ballast's own rule: an edit at line n marks 
 
 Names the agent uses in its next command and could only know from tool output survive 93.3% of the time on long histories with steps 1 to 4, against 90.1% and 96.2% for keeping the last 10 and 20 outputs. The missing ones were in output of commands that were run again.
 
-The agent in these recordings saw only its last five observations in full, so what it did next already reflects that. Only the SWE-agent log format is supported.
+The agent in these recordings saw only its last five observations in full, so what it did next already reflects that. `replay` reads only the SWE-agent log format.
+
+Replacing an old message changes the start of the prompt, so a provider-side prompt cache is lost from that message on. The notes are the same on every request until something else changes, but the cost is real and not measured here.

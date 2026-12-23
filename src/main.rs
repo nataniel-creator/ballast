@@ -4,6 +4,8 @@ use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 
 use ballast::compact::{Limits, compact};
+use ballast::openai::Tools;
+use ballast::proxy::{Settings, serve};
 use ballast::replay::{Method, Report, Tally, replay, trajectories};
 use ballast::sweagent;
 use ballast::transcript::{Counter, Role, Slot, context_tokens};
@@ -36,6 +38,22 @@ enum Command {
         #[arg(long)]
         budget: Option<usize>,
     },
+    /// Run between an agent and an OpenAI-compatible API, compacting each chat request
+    Proxy {
+        #[arg(long, default_value = "127.0.0.1:8484")]
+        listen: String,
+        #[arg(long, default_value = "https://api.openai.com")]
+        upstream: String,
+        /// Token budget; without it only stale and duplicated content is removed
+        #[arg(long)]
+        budget: Option<usize>,
+        /// Names of the agent's shell tools
+        #[arg(long, value_delimiter = ',', default_value = "bash,execute_bash")]
+        shell_tool: Vec<String>,
+        /// Names of the agent's file tools that follow the str_replace_editor interface
+        #[arg(long, value_delimiter = ',', default_value = "str_replace_editor")]
+        editor_tool: Vec<String>,
+    },
 }
 
 fn main() -> Result<()> {
@@ -52,6 +70,33 @@ fn main() -> Result<()> {
             }
         }
         Command::Show { file, row, budget } => show(&file, row, budget)?,
+        Command::Proxy {
+            listen,
+            upstream,
+            budget,
+            shell_tool,
+            editor_tool,
+        } => {
+            let server = tiny_http::Server::http(&listen)
+                .map_err(|error| anyhow::anyhow!("cannot listen on {listen}: {error}"))?;
+            eprintln!("listening on http://{listen}, forwarding to {upstream}");
+            let limits = Limits {
+                budget,
+                keep_last: 5,
+            };
+            let tools = Tools {
+                shell: shell_tool,
+                editor: editor_tool,
+            };
+            serve(
+                server,
+                Settings {
+                    upstream,
+                    limits,
+                    tools,
+                },
+            );
+        }
     }
     Ok(())
 }
